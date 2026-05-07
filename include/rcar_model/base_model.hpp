@@ -1,0 +1,80 @@
+#pragma once
+
+#include <memory>
+#include <opencv2/core.hpp>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "rcar_model/model_input.hpp"
+#include "rcar_model/model_result.hpp"
+#include "rcar_model/model_shape_info.hpp"
+
+namespace rcar_model
+{
+
+class BaseModel
+{
+public:
+  BaseModel();
+  virtual ~BaseModel();
+
+  BaseModel(const BaseModel &) = delete;
+  BaseModel & operator=(const BaseModel &) = delete;
+  BaseModel(BaseModel &&) = delete;
+  BaseModel & operator=(BaseModel &&) = delete;
+
+  // 0-arg form = slot 0 (single-input models). Indexed form is for
+  // multi-input models that also override num_inputs().
+  const ModelShapeInfo & get_shape_info() const;
+  const ModelShapeInfo & get_shape_info(int input_idx) const;
+
+  // Declared input slot count. Default 1; override for multi-input models.
+  virtual int num_inputs() const { return 1; }
+
+  // Per-slot role. Non-image roles skip the NCHW heuristic.
+  virtual InputRole input_role(int /*input_idx*/) const { return InputRole::IMAGE; }
+
+  void set_bgr_input(bool bgr);
+  bool get_bgr_input() const;
+  void set_padding_color(const cv::Scalar & color);
+
+  // Public entry points for the prepostproc dispatcher.
+  cv::Mat adapter_preprocess(const ModelInput & input);
+  std::vector<cv::Mat> adapter_preprocess_multi(const std::vector<ModelInput> & inputs);
+  std::unique_ptr<ModelResult> adapter_postprocess(const std::vector<cv::Mat> & output_tensors);
+
+  // Installed by the runtime from the TVM module. Idempotent. Subclasses
+  // observe slot 0 via on_loaded().
+  void install_shape_info(const ModelShapeInfo & info);
+  void install_shape_info(int input_idx, const ModelShapeInfo & info);
+
+  // Map model-input coordinates back to the original image (uses last
+  // letterbox state). Public so downstream stages can reuse upstream scale.
+  cv::Point2f map_coordinates_to_original(const cv::Point2f & p) const;
+  cv::Size2f map_size_to_original(const cv::Size2f & s) const;
+
+protected:
+  virtual void on_loaded(const ModelShapeInfo &) {}
+
+  virtual cv::Mat preprocess(const ModelInput & input);
+
+  // Multi-input hook. Default routes inputs[0] through preprocess(); VLA
+  // models override to handle text/state slots.
+  virtual std::vector<cv::Mat> preprocess_multi(const std::vector<ModelInput> & inputs);
+
+  virtual std::unique_ptr<ModelResult> postprocess(const std::vector<cv::Mat> & output_tensors) = 0;
+
+  std::tuple<cv::Mat, float, cv::Rect> letterbox(
+    const cv::Mat & src, int dst_w, int dst_h, bool center_align = true);
+
+  cv::Mat software_preprocess(const ModelInput & input);
+
+  virtual bool get_letterbox_center_align() const { return true; }
+
+private:
+  class Impl;
+  std::unique_ptr<Impl> pimpl_;
+};
+
+}  // namespace rcar_model
