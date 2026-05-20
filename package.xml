@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>rcar_model</name>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
   <description>AI model abstractions for Renesas R-Car V4H platform</description>
   <maintainer email="cong.nguyen.zn@renesas.com">Cong Nguyen</maintainer>
   <license>Apache License 2.0</license>
