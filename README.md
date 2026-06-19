@@ -31,6 +31,7 @@ include/rcar_model/
 ├── base_model.hpp        public BaseModel abstraction (subclass this)
 ├── frame_source.hpp      FrameSource + Queue / Tagged / MultiInput variants
 ├── graph_runner.hpp      start_graph(...) + GraphHandle + GraphSession
+├── tvm_model.hpp         TvmModel direct synchronous .so loader (no graph JSON)
 ├── model_input.hpp       ModelInput  (image+roi | tensor | text)
 ├── model_result.hpp      ModelResult, KeyPoint, KeyPointResult
 ├── model_shape_info.hpp  ModelShapeInfo (shape, dtype, quant, role)
@@ -85,6 +86,26 @@ src->push(rcar_model::ModelInput{frame, cv::Rect(0, 0, frame.cols, frame.rows)})
 
 Relative paths inside the JSON (`inputs.<k>.file`, `models.<k>.file`)
 resolve against the JSON's own directory - no CWD setup required.
+
+## Direct module loading (`TvmModel`)
+
+For a fixed model cascade driven from your own control loop (e.g. an ACT
+policy) the streaming `graph_runner` is a poor fit. `TvmModel`
+(`tvm_model.hpp`) is a minimal synchronous loader for a single
+self-contained TVM `.so` (graph + params packed in `__tvm_dev_mblob`):
+
+```cpp
+rcar_model::TvmModel model("/path/to/policy.so");
+model.set_input_float(0, state.data(), state.size());
+model.run();
+std::vector<float> action(model.output_numel(0));
+model.get_output_float(0, action.data(), action.size());
+```
+
+All I/O is float32 - the compiled `.so` keep their input `QuantizeLinear`
+/ output `DequantizeLinear` in-graph. The whole TVM dependency is hidden
+behind a PIMPL, so consumers `find_package(rcar_model)` and link
+`librcar_model.so` without pulling in TVM headers.
 
 ## `exec_config.json` schema
 

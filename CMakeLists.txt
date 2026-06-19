@@ -53,6 +53,7 @@ set(RCAR_MODEL_OWNED_SOURCES
   src/graph_runner.cpp
   src/logging.cpp
   src/prepostproc.cpp
+  src/tvm_model.cpp
   src/utils.cpp
 )
 
