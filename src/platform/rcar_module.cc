@@ -2,8 +2,10 @@
 
   #include <tvm/runtime/data_type.h>
 
-  RcarModule::RcarModule(RuntimeType rt, std::string model_path, std::string model_name)
-      : runtime_type(rt), model_name(model_name), model_path(model_path) {
+  RcarModule::RcarModule(RuntimeType rt, std::string model_path, std::string model_name,
+                         std::string input_name)
+      : runtime_type(rt), model_name(model_name), input_name(input_name),
+        model_path(model_path) {
     std::cout << "Loading model library " << model_path << std::endl;
     if (runtime_type == TVM) {
       tvm.dev = {kDLCPU, 0};
@@ -50,15 +52,28 @@
   #endif /* DISABLE_ONNXRUNTIME */
   }
 
-  void RcarModule::set_input_ndarray_zero_copy(tvm::runtime::NDArray& ptr, int idx) { tvm.set_input_zero_copy(idx, ptr); }
+  void RcarModule::set_input_ndarray_zero_copy(tvm::runtime::NDArray& ptr, int idx) {
+    if (input_name.empty()) {
+      tvm.set_input_zero_copy(idx, ptr);
+    } else {
+      tvm.set_input_zero_copy(input_name, ptr);
+    }
+  }
 
   #ifdef EXTERNAL_INIT
-  void RcarModule::set_input_ndarray(tvm::runtime::NDArray& ptr, int idx) { tvm.set_input(idx, ptr); }
+  void RcarModule::set_input_ndarray(tvm::runtime::NDArray& ptr, int idx) {
+    if (input_name.empty()) {
+      tvm.set_input(idx, ptr);
+    } else {
+      tvm.set_input(input_name, ptr);
+    }
+  }
   #endif /* EXTERNAL_INIT */
 
   void* RcarModule::get_input(int idx) {
     if (runtime_type == TVM) {
-      tvm::runtime::NDArray input = tvm.get_input(idx);
+      tvm::runtime::NDArray input =
+          input_name.empty() ? tvm.get_input(idx) : tvm.get_input(input_name);
       return input->data;
     }
   #if !defined(DISABLE_ONNXRUNTIME)
@@ -93,13 +108,17 @@
               tvm_input_info["dtype"].as<tvm::runtime::MapNode>());
 
       tvm::String vdtype;
-      int idx = 0;
-      for (auto& dtype : dtype_info) {
-        if (idx == input_idx) {
-          vdtype = dtype.second.as<tvm::String>().value();
-          break;
+      if (!input_name.empty()) {
+        vdtype = dtype_info.at(input_name).as<tvm::String>().value();
+      } else {
+        int idx = 0;
+        for (auto& dtype : dtype_info) {
+          if (idx == input_idx) {
+            vdtype = dtype.second.as<tvm::String>().value();
+            break;
+          }
+          idx++;
         }
-        idx++;
       }
 
       return convertTVMTypeToIndependentType(vdtype);
@@ -120,13 +139,17 @@
               tvm_input_info["shape"].as<tvm::runtime::MapNode>());
 
       tvm::runtime::ShapeTuple vshape;
-      int idx = 0;
-      for (auto& shape : shape_info) {
-        if (idx == input_idx) {
-          vshape = shape.second.as<tvm::runtime::ShapeTuple>().value();
-          break;
+      if (!input_name.empty()) {
+        vshape = shape_info.at(input_name).as<tvm::runtime::ShapeTuple>().value();
+      } else {
+        int idx = 0;
+        for (auto& shape : shape_info) {
+          if (idx == input_idx) {
+            vshape = shape.second.as<tvm::runtime::ShapeTuple>().value();
+            break;
+          }
+          idx++;
         }
-        idx++;
       }
 
       return vshape;

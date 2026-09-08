@@ -248,6 +248,7 @@ struct config {
     std::string name;
     fs::path file{};
     RuntimeType runtime{};
+    std::string input_name{};
 
     model() = default;
 
@@ -257,6 +258,14 @@ struct config {
 
       assert_has_string("config::model", js, "runtime");
       runtime = to_runtime("config::model", std::string{js["runtime"]});
+
+      // Optional. Bind the app-fed input by its graph name instead of by port
+      // index. tvm_cch can expose a model's constant tensors as extra graph
+      // inputs, so index 0 is not necessarily the image; tvm_cdh has a single
+      // input and is unaffected either way.
+      if (js.contains("input_name")) {
+        input_name = std::string{js["input_name"]};
+      }
     }
   };
 

@@ -159,7 +159,8 @@ void modules::setup_connection(config const& conf, streamed_inputs& stream_data,
 modules::modules(config const& conf) {
   for (auto& model : conf.models) {
     if (model.runtime == RuntimeType::TVM) {
-      _data.emplace(model.name, RcarModule(TVM, model.file.string(), model.name));
+      _data.emplace(model.name,
+                    RcarModule(TVM, model.file.string(), model.name, model.input_name));
     } else if (model.runtime == RuntimeType::ONNX) {
 #if !defined(DISABLE_ONNXRUNTIME)
       _data.emplace(model.name, RcarModule(ONNX, model.file.string(), model.name));

@@ -32,7 +32,8 @@ typedef enum RuntimeType_ { TVM, ONNX } RuntimeType;
 
 class RcarModule {
  public:
-  RcarModule(RuntimeType rt, std::string model_path, std::string model_name);
+  RcarModule(RuntimeType rt, std::string model_path, std::string model_name,
+             std::string input_name = {});
 
   void run();
   void set_input(int from_idx, int to_idx, RcarModule& from);
@@ -59,6 +60,7 @@ class RcarModule {
  private:
   RuntimeType runtime_type;
   std::string model_name;
+  std::string input_name;
 
 #if !defined(DISABLE_ONNXRUNTIME)
   ONNXBlock onnx;
