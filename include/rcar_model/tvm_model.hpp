@@ -53,6 +53,10 @@ public:
   int num_inputs() const;
   int num_outputs() const;
 
+  // Slot index of the graph input called `name` (a real input, not a baked
+  // parameter), or -1 if the executor has no such input.
+  int input_index(const std::string & name) const;
+
   std::vector<int64_t> input_shape(int idx) const;
   std::vector<int64_t> output_shape(int idx) const;
   std::size_t input_numel(int idx) const;

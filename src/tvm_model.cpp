@@ -62,6 +62,7 @@ public:
     get_output_ = mod_.GetFunction("get_output");
     get_num_inputs_ = mod_.GetFunction("get_num_inputs");
     get_num_outputs_ = mod_.GetFunction("get_num_outputs");
+    get_input_index_ = mod_.GetFunction("get_input_index");
     run_ = mod_.GetFunction("run");
 
     if (get_input_ == nullptr || get_output_ == nullptr || run_ == nullptr) {
@@ -79,6 +80,12 @@ public:
   {
     if (get_num_outputs_ == nullptr) return -1;
     return static_cast<int>(static_cast<int64_t>(get_num_outputs_()));
+  }
+
+  int input_index(const std::string & name) const
+  {
+    if (get_input_index_ == nullptr) return -1;
+    return static_cast<int>(static_cast<int64_t>(get_input_index_(name)));
   }
 
   std::vector<int64_t> input_shape(int idx) const
@@ -150,6 +157,7 @@ private:
   tvm::runtime::PackedFunc get_output_;
   tvm::runtime::PackedFunc get_num_inputs_;
   tvm::runtime::PackedFunc get_num_outputs_;
+  tvm::runtime::PackedFunc get_input_index_;
   tvm::runtime::PackedFunc run_;
 };
 
@@ -160,6 +168,7 @@ TvmModel & TvmModel::operator=(TvmModel &&) noexcept = default;
 
 int TvmModel::num_inputs() const { return impl_->num_inputs(); }
 int TvmModel::num_outputs() const { return impl_->num_outputs(); }
+int TvmModel::input_index(const std::string & name) const { return impl_->input_index(name); }
 
 std::vector<int64_t> TvmModel::input_shape(int idx) const { return impl_->input_shape(idx); }
 std::vector<int64_t> TvmModel::output_shape(int idx) const { return impl_->output_shape(idx); }
