@@ -29,7 +29,8 @@ namespace rcar_model
 class BaseModel::Impl
 {
 public:
-  // shape_infos[0] = the default slot. Multi-input models grow on demand.
+  // shape_infos[0] is the default slot. The vector grows on demand for
+  // multi-input models.
   std::vector<ModelShapeInfo> shape_infos{ModelShapeInfo{}};
 
   bool bgr_input = true;
@@ -73,8 +74,8 @@ cv::Mat BaseModel::preprocess(const ModelInput & input) { return software_prepro
 
 std::vector<cv::Mat> BaseModel::preprocess_multi(const std::vector<ModelInput> & inputs)
 {
-  // Default: route the first input through preprocess(). Multi-input
-  // subclasses override. Empty in -> empty out (stop signal).
+  // By default, pass the first input to preprocess(). Multi-input subclasses
+  // override this. Empty input gives empty output (the stop signal).
   if (inputs.empty()) return {};
   return {preprocess(inputs.front())};
 }
@@ -114,7 +115,7 @@ cv::Mat BaseModel::software_preprocess(const ModelInput & input)
   int channels = info.input_channels();
 
   cv::Mat working = input.image;
-  // Clip the ROI to image bounds
+  // Clip the ROI to the image bounds.
   const cv::Rect image_bounds(0, 0, input.image.cols, input.image.rows);
   if (input.roi.area() > 0 && input.roi != image_bounds) {
     cv::Rect clipped = input.roi & image_bounds;
@@ -138,8 +139,8 @@ cv::Mat BaseModel::software_preprocess(const ModelInput & input)
   std::tie(boxed, std::ignore, std::ignore) =
     letterbox(working, dst_w, dst_h, get_letterbox_center_align());
 
-  // Lift uint8 pixels to the model's input range (real = pixel * scale).
-  // Fallback when no quant block: /255 for float dtypes, identity for int.
+  // Scale uint8 pixels to the model's input range (real = pixel * scale).
+  // Without a quant block, divide by 255 for float dtypes and leave int as is.
   const bool is_float_dtype =
     info.input_dtype == "float32" || info.input_dtype == "float16" || info.input_dtype == "float64";
   const float pixel_scale =
@@ -148,8 +149,9 @@ cv::Mat BaseModel::software_preprocess(const ModelInput & input)
   cv::Mat realf;
   boxed.convertTo(realf, CV_32F, pixel_scale);
 
-  // Quantize to the declared input dtype (int -> q = real/scale + zero;
-  // float passes through). Input-side mirror of Utils::read_as_float.
+  // Quantize to the declared input dtype. Integer dtypes use
+  // q = real / scale + zero, and float passes through unchanged. This is the
+  // input-side counterpart of Utils::read_as_float.
   cv::Mat tensor = Utils::write_from_float(realf, info.input_dtype, info.input_quant);
 
   if (info.input_nchw && channels > 1) {

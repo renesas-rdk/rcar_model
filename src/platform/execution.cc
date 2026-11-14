@@ -381,8 +381,8 @@ steps_ctx exec_ctx(config const& conf, modules& mods, streamed_inputs& stream_da
 }
 
 void execute(modules& mods, streamed_inputs& stream_data, config const& conf) {
-  // rcar_model addition: reset thread-ID counter so a sequential restart
-  // doesn't start the cycle in the middle of where the prior graph left off.
+  // rcar_model addition: reset the thread-ID counter so a sequential restart
+  // starts the cycle at 0, not where the prior graph left off.
   thread_id_counter() = 0;
 
   if (conf.threads) {
@@ -401,7 +401,7 @@ void execute(modules& mods, streamed_inputs& stream_data, config const& conf) {
   } else {  // conf.steps
     auto ctx = exec_ctx(conf, mods, stream_data, *conf.steps);
     for (unsigned i = 0; i < conf.app_opts.number_of_loops; ++i) {
-      // rcar_model addition: same reasoning as the threads branch - steps_ctx
+      // rcar_model addition: same reason as the threads branch. steps_ctx
       // has no internal stop check, so the outer loop is the only place to
       // bail cooperatively on shutdown.
       if (should_stop()) break;

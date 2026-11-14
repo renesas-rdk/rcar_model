@@ -23,9 +23,9 @@
 namespace rcar_model
 {
 
-// One input slot. Vision models use image+roi; multi-modal models
-// use tensor or text. Typically exactly one of {image, tensor, text} is
-// populated per ModelInput; the model's ModelShapeInfo::role disambiguates.
+// One input slot. Vision models use image and roi. Multi-modal models
+// use tensor or text. Usually only one of image, tensor, and text is set,
+// and the model's ModelShapeInfo::role says which.
 struct ModelInput
 {
   cv::Mat image;

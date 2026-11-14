@@ -25,20 +25,17 @@
 namespace rcar_model
 {
 
-// Minimal synchronous loader for a HyCo/TVM GraphExecutor module packed into a
-// single self-contained .so (graph + params in __tvm_dev_mblob): LoadFromFile
-// -> GetFunction("default")(dev) -> set_input / run / get_output. This is the
-// loading pattern documented for the ACT model libraries in
-// act_work_dir/so_libs/README.md.
+// Loads one TVM model from a single .so file and runs it synchronously.
+// The .so must be self-contained, with the graph and params packed inside.
 //
-// Use this for fixed model cascades driven from an application control loop
-// (e.g. an ACT policy), where the streaming graph_runner / BaseModel API is a
-// poor fit. The whole TVM dependency is hidden behind a PIMPL, so consumers
-// only need to find_package(rcar_model) -- no TVM headers and no direct
-// libtvm_runtime linkage (it is pulled in transitively by librcar_model.so).
+// Use this when your own control loop calls the model directly. For
+// streaming camera frames through a graph, use start_graph() instead.
 //
-// All I/O is float32: the compiled .so keep their input QuantizeLinear and
-// output DequantizeLinear in-graph, so the caller feeds and reads float tensors.
+// Inputs and outputs are always float32. The model converts to and from
+// its quantized types internally.
+//
+// Consumers only need find_package(rcar_model). TVM headers stay private,
+// and librcar_model.so links the TVM runtime for you.
 class TvmModel
 {
 public:

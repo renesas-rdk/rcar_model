@@ -57,7 +57,7 @@ struct OutputInfo {
   IndependentType type;
   tvm::runtime::ShapeTuple shape;
   void* ptr;
-  // (Per-stage timing now flows through rcar_record_run_time → the
+  // (Per-stage timing now goes through rcar_record_run_time to the
   // wrapper's ModelDispatchState. OutputInfo no longer carries timing.)
 };
 

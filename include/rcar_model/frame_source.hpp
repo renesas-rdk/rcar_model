@@ -35,29 +35,29 @@ class FrameSource
 public:
   virtual ~FrameSource() = default;
 
-  // Block until next frame is available or stop is requested. A fully
-  // empty ModelInput (all of image / tensor / text empty) signals
-  // shutdown - downstream hooks treat that as "stop, no inference".
+  // Block until the next frame is available or stop is requested. A fully
+  // empty ModelInput (image, tensor, and text all empty) signals shutdown.
+  // Downstream hooks then stop without running inference.
   virtual ModelInput next() = 0;
 
   // Multi-slot variant for multi-input models. Called only when the model
-  // declares num_inputs() > 1; default wraps next() in a 1-element vector.
+  // declares num_inputs() > 1. The default wraps next() in a 1-element vector.
   virtual std::vector<ModelInput> next_all() { return {next()}; }
 
   // Wake any blocked next() and make subsequent next() return an empty
-  // ModelInput (shutdown signal). Called by ~GraphHandle so the runner
-  // can exit even when no producer is pushing. Default = no-op for
-  // sources that already cooperate with destruction.
+  // ModelInput (the shutdown signal). ~GraphHandle calls this so the runner
+  // can exit even when no producer is pushing. The default does nothing,
+  // for sources that already shut down cleanly on destruction.
   virtual void stop() {}
 };
 
 namespace detail
 {
 
-// Bounded blocking queue with drop-oldest policy. Single-owner - each
-// FrameSource subclass wraps one; do not share. pop() returns nullopt iff
-// stop() was signalled AND the queue is drained, so the wrapper can map
-// "no value" to whatever shutdown sentinel its contract uses.
+// Bounded blocking queue that drops the oldest entry when full. Each
+// FrameSource subclass owns one; do not share it. pop() returns nullopt only
+// when stop() was called and the queue is empty, so the wrapper can map
+// "no value" to its own shutdown sentinel.
 template <class T>
 class BoundedQueue
 {
@@ -85,7 +85,7 @@ public:
     return out;
   }
 
-  // 0 = unbounded. 1 = realtime "latest only".
+  // 0 means unbounded. 1 keeps only the latest entry, for realtime use.
   void set_max_depth(std::size_t depth)
   {
     std::lock_guard<std::mutex> lk(mu_);
@@ -112,10 +112,10 @@ private:
   bool stopped_{false};
 };
 
-// Single-slot tag store for cascade sources: written by next()/next_all()
-// right after pop, read by the result callback via consume(). Single
-// in-flight tag is sufficient - the worker thread runs one frame at a
-// time (pop -> inference -> result-callback -> pop).
+// Single-slot tag store for cascade sources. next()/next_all() writes the
+// tag right after pop, and the result callback reads it via consume(). One
+// slot is enough because the worker thread handles one frame at a time:
+// pop, inference, result callback, then the next pop.
 template <class Tag>
 class TagSlot
 {
@@ -127,8 +127,8 @@ public:
     has_ = true;
   }
 
-  // Returns false on warmup paths bypassing the queue, or stale calls
-  // after stop().
+  // Returns false on warmup paths that bypass the queue, and on stale
+  // calls after stop().
   bool consume(Tag * out)
   {
     std::lock_guard<std::mutex> lk(mu_);
@@ -151,7 +151,7 @@ private:
 
 }  // namespace detail
 
-// Single-input, untagged. Plain camera -> single-input model.
+// Single-input, untagged. A plain camera feeding a single-input model.
 class QueueFrameSource : public FrameSource
 {
 public:
@@ -201,9 +201,9 @@ public:
   void stop() override;
   std::vector<ModelInput> next_all() override;
 
-  // FrameSource demands next() - but this source is routed via next_all()
-  // for multi-input models (prepostproc checks num_inputs()). Reaching
-  // here = mis-wiring; defensive throw.
+  // FrameSource requires next(), but prepostproc calls next_all() on this
+  // source because the model has num_inputs() > 1. A call to next() means
+  // the graph is mis-wired, so it throws.
   ModelInput next() override;
 
   void set_max_depth(std::size_t depth);

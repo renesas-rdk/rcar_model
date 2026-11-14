@@ -46,7 +46,8 @@ namespace
 
 namespace fs = std::filesystem;
 
-// the vendor JSON parser requires absolute paths, resolve the relative ones in the config first.
+// The vendor JSON parser requires absolute paths, so resolve the relative
+// ones in the config first.
 void resolve_relative_paths(ordered_json & js, const fs::path & base_dir)
 {
   auto fix = [&](ordered_json & node, const char * key) {
@@ -83,16 +84,16 @@ ordered_json parse_and_resolve(const std::string & json_path)
   return js;
 }
 
-// Build a GraphContext keyed by model name. Vendor hooks always pass the
-// JSON "models" key (verified at platform/execution.cc:42, where
-// mod->get_model_name() is the source), so there's no need to also key by
-// port name.
+// Build a GraphContext keyed by model name. The vendor hooks always pass the
+// JSON "models" key, because platform/execution.cc:42 takes it from
+// mod->get_model_name(). Keying by port name as well is unnecessary.
 detail::GraphContext build_context(const config & conf, const GraphIO & io)
 {
   detail::GraphContext ctx;
 
-  // User's make_input callback receives port names, so io.inputs is port-keyed.
-  // Translate to model-keyed by walking the connection that consumes each port.
+  // The user's make_input callback receives port names, so io.inputs is keyed
+  // by port. Re-key it by model by following the connection that consumes
+  // each port.
   for (const auto & conn : conf.connections) {
     auto src_it = conf.input_idxs.find(conn.src.name);
     if (src_it == conf.input_idxs.end()) continue;
@@ -105,9 +106,10 @@ detail::GraphContext build_context(const config & conf, const GraphIO & io)
     ctx.outputs_by_model[model_name] = cb;
   }
 
-  // Model-to-model edges only — skip external in/out ports. Lets the
-  // terminal postprocess hook sum inference_ms across the cascade lane
-  // (e.g. dsp0 → nms0) without guessing from name suffixes.
+  // Keep model-to-model edges only and skip external input and output ports.
+  // The terminal postprocess hook uses these edges to sum inference_ms across
+  // the cascade lane (for example dsp0 to nms0) without guessing from name
+  // suffixes.
   for (const auto & conn : conf.connections) {
     if (conf.input_idxs.count(conn.src.name)) continue;
     if (conf.output_idxs.count(conn.dst.name)) continue;
@@ -117,9 +119,9 @@ detail::GraphContext build_context(const config & conf, const GraphIO & io)
   return ctx;
 }
 
-// Pre-emplace dispatch states for every model so concurrent workers don't
-// race the lazy emplace path in prepostproc.cpp::dispatch_state. Models
-// without a factory get an empty entry (treated as unbacked).
+// Create dispatch states for every model up front, so concurrent workers
+// don't race on the lazy emplace path in prepostproc.cpp::dispatch_state.
+// Models without a factory get an empty entry, which means unbacked.
 void prewarm_dispatch_states(detail::GraphContext & ctx, const config & conf)
 {
   for (const auto & m : conf.models) {
@@ -136,8 +138,9 @@ GraphHandle::GraphHandle(const std::string & json_path, GraphSession session)
 {
   ordered_json js = parse_and_resolve(json_path);
 
-  // Peek-parse to discover model/input names with the same parser the
-  // runner will use. Discarded - the runner builds its own config.
+  // Parse the JSON once to find model and input names, using the same parser
+  // as the runner. The result is discarded, since the runner builds its own
+  // config.
   config peek{js};
 
   GraphIO io;
@@ -155,9 +158,9 @@ GraphHandle::GraphHandle(const std::string & json_path, GraphSession session)
     }
   }
 
-  // Capture sources up front: ~GraphHandle needs to call stop() on each
-  // one to unblock any FrameSource::next() the worker is sitting in.
-  // Doing this after `io` is moved into the runner lambda would be UB.
+  // Capture the sources now. ~GraphHandle calls stop() on each one to
+  // unblock any FrameSource::next() the worker is waiting in. Doing this
+  // after `io` moves into the runner lambda would be undefined behavior.
   for (auto & [_, src] : io.inputs) {
     if (src) registered_sources_.push_back(src);
   }
@@ -170,11 +173,11 @@ GraphHandle::GraphHandle(const std::string & json_path, GraphSession session)
   thread_ =
     std::thread([this, js = std::move(js), io = std::move(io), make_model = std::move(make_model),
                  setup_promise = std::move(setup_promise)]() mutable {
-      // Setup phase: synchronous w.r.t. the constructor caller via
-      // setup_promise. Anything that can fail before execute() runs
-      // here, so start_graph() can throw out to the caller.
+      // Setup phase. setup_promise makes it synchronous with the constructor's
+      // caller. Everything that can fail before execute() runs here, so
+      // start_graph() can throw to the caller.
 
-      // Heavy locals must outlive both phases - keep them on this stack frame.
+      // Large locals must outlive both phases, so they live on this stack frame.
       std::optional<config> conf;
       std::optional<modules> mods;
       std::optional<streamed_inputs> stream_data;
@@ -184,16 +187,16 @@ GraphHandle::GraphHandle(const std::string & json_path, GraphSession session)
       try {
         conf.emplace(js);
 
-        // rcar_model is a streaming runner - frames flow indefinitely from
-        // FrameSources. Force the iteration cap to max(); the runner exits
-        // via stop_ + source->stop() at destruction, not by exhausting a
-        // loop counter. JSON's app-opts.number_of_loops is ignored (still
-        // must be present - the vendored validator requires the key).
+        // rcar_model is a streaming runner, and frames keep arriving from the
+        // FrameSources. Set the iteration cap to max(). The runner exits through
+        // stop_ and source->stop() at destruction, not by running out of loops.
+        // app-opts.number_of_loops in the JSON is ignored, but the key must still
+        // be present because the vendored validator requires it.
         conf->app_opts.number_of_loops = std::numeric_limits<uint32_t>::max();
 
-        // Streaming mode: prepostproc hooks drive pre/postprocess per
-        // iteration. Requires LIVE_CAMERA build flag (skips the input
-        // validator's `folder` check).
+        // Streaming mode. The prepostproc hooks run pre- and postprocessing on
+        // each iteration. This needs the LIVE_CAMERA build flag, which skips the
+        // input validator's `folder` check.
         conf->compile_opts.stream_input = true;
 
         mods.emplace(*conf);
@@ -210,7 +213,7 @@ GraphHandle::GraphHandle(const std::string & json_path, GraphSession session)
         prewarm_dispatch_states(ctx, *conf);
         detail::install_all_output_shapes(ctx);
 
-        // Internal stop signal - flipped by ~GraphHandle().
+        // Internal stop signal, set by ~GraphHandle().
         execution::set_stop_callback([this] { return stop_.load(); });
       } catch (...) {
         if (ctx_installed) execution::set_user_data(nullptr);
@@ -220,8 +223,8 @@ GraphHandle::GraphHandle(const std::string & json_path, GraphSession session)
 
       setup_promise.set_value();
 
-      // --- Runtime phase: start_graph() has already returned to its
-      // caller. execute() failures cannot fail fast; log and exit cleanly.
+      // Runtime phase. start_graph() has already returned to its caller, so an
+      // execute() failure can't reach it. Log the error and exit cleanly.
       try {
         MODEL_INFO("start_graph: dispatching to execution::execute()");
         execution::execute(*mods, *stream_data, *conf);
@@ -265,7 +268,7 @@ void GraphHandle::join()
 
 std::unique_ptr<GraphHandle> start_graph(const std::string & json_path, GraphSession session)
 {
-  // Private ctor - friend access via this function.
+  // The constructor is private. This function reaches it as a friend.
   return std::unique_ptr<GraphHandle>(new GraphHandle(json_path, std::move(session)));
 }
 

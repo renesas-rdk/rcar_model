@@ -37,13 +37,13 @@ struct GraphIO
   std::unordered_map<std::string, std::function<void(std::unique_ptr<ModelResult>)>> outputs;
 };
 
-// Entry-point bundle for start_graph(). The three callbacks fire once per
-// name in the JSON; relative paths in the JSON resolve against the JSON's
-// own directory.
+// Callbacks passed to start_graph(). make_model and make_input fire once per
+// name in the JSON, and on_result fires once per result. Relative paths in
+// the JSON resolve against the JSON's own directory.
 struct GraphSession
 {
-  // Per `models.<name>`: return the BaseModel for that name. nullptr leaves
-  // the model unbacked (vendor module runs without our adapter).
+  // Per `models.<name>`: return the BaseModel for that name. Returning nullptr
+  // leaves the model unbacked, so the vendor module runs without our adapter.
   std::function<std::unique_ptr<BaseModel>(const std::string & model_name)> make_model;
 
   // Per `inputs.<port>`: return the FrameSource feeding that port.
@@ -58,7 +58,7 @@ class GraphHandle
 public:
   ~GraphHandle();
 
-  // Signal the runner to exit at the next iteration boundary. Idempotent.
+  // Signal the runner to exit at the next iteration boundary. Safe to call twice.
   void stop();
 
   // Block until the runner thread has exited.

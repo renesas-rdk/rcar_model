@@ -23,9 +23,9 @@ void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_
 
 // rcar_model addition: fires after every mod->run() (both streaming and
 // pure model-to-model branches) so the wrapper can record per-stage
-// inference time for internal stages too — needed so cascade lanes can
-// sum up upstream stages' run-time in the terminal postprocess hook.
-// model_name = JSON "models" key (never a port name).
+// inference time for internal stages too. Cascade lanes need this to sum
+// upstream stages' run time in the terminal postprocess hook.
+// model_name is the JSON "models" key, never a port name.
 void rcar_record_run_time(const char* model_name, float ms, void* user_data);
 
 #endif /* PREPOSTPROC_H */

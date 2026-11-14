@@ -95,9 +95,9 @@ int idp_to_cv_type(IndependentType t)
   }
 }
 
-// Lookup dispatch state for `model_name`. Entries are pre-warmed by
-// graph_runner; lazy-emplace path is a fallback. Returns nullptr when no
-// BaseModel is bound (model runs without our adapter).
+// Look up the dispatch state for `model_name`. graph_runner creates the
+// entries in advance, and the lazy emplace path is a fallback. Returns
+// nullptr when no BaseModel is bound, so the model runs without our adapter.
 rcar_model::detail::ModelDispatchState * dispatch_state(
   rcar_model::detail::GraphContext * ctx, const std::string & model_name)
 {
@@ -112,7 +112,7 @@ rcar_model::detail::ModelDispatchState * dispatch_state(
     st.model = std::move(bm);
     it = ctx->models.emplace(model_name, std::move(st)).first;
   }
-  if (!it->second.model) return nullptr;  // pre-warmed entry without a factory
+  if (!it->second.model) return nullptr;  // entry created in advance, no factory
   return &it->second;
 }
 
@@ -126,9 +126,9 @@ std::shared_ptr<rcar_model::FrameSource> resolve_source(
 }
 
 // Sum of inference_ms across this stage and every transitive upstream stage
-// in the connection graph. Each stage's inference_ms is recorded around
-// mod->run() via rcar_record_run_time, so the sum is the full forward-pass
-// time for the lane terminating at self_name.
+// in the connection graph. rcar_record_run_time records each stage's
+// inference_ms after mod->run(), so the sum is the full forward-pass time
+// for the lane that ends at self_name.
 float total_inference_ms(
   rcar_model::detail::GraphContext * ctx, const std::string & self_name,
   const rcar_model::detail::ModelDispatchState & self_state)
@@ -152,7 +152,7 @@ float total_inference_ms(
   return sum;
 }
 
-// Memcpy `preprocessed` into the model's input buffer with a size check.
+// Copy `preprocessed` into the model's input buffer after checking its size.
 bool write_input_tensor(
   const std::string & model_name, int input_idx, void * dst, std::size_t expected_bytes,
   const cv::Mat & preprocessed)
@@ -177,8 +177,8 @@ bool write_input_tensor(
 
 namespace rcar_model::detail
 {
-// One-shot output ModelShapeInfo installer. Runs at setup time so the
-// postprocess hook doesn't have to re-do this every iteration.
+// Installs the output ModelShapeInfo once, at setup time, so the
+// postprocess hook doesn't redo it every iteration.
 void install_all_output_shapes(GraphContext & ctx)
 {
   for (auto & [output_name, outs_vec] : output_infos()) {
@@ -202,9 +202,9 @@ void install_all_output_shapes(GraphContext & ctx)
 }
 }  // namespace rcar_model::detail
 
-// Called from platform/execution.cc right after mod->run() for every stage,
-// streaming or model-to-model. Lets cascade terminals walk upstream and
-// sum lane-cumulative inference time.
+// platform/execution.cc calls this right after mod->run() for every stage,
+// streaming or model-to-model. Cascade terminals walk upstream and sum
+// these times to get the lane's cumulative inference time.
 void rcar_record_run_time(const char * model_name, float ms, void * user_data)
 {
   if (!model_name) return;
@@ -244,27 +244,26 @@ void preprocess_input(
 
   if (!st->per_input_installed[slot]) {
     const rcar_model::InputRole role = st->model->input_role(slot);
-    // For slot 0: read-modify-write to preserve output_* fields that
-    // install_all_output_shapes wrote at setup time (otherwise a fresh
-    // ModelShapeInfo would clobber output_quant/dtypes/shapes and the
-    // model's postprocess would dequantize with Quant{} -> confidences
-    // wrong -> empty detections). Other slots: BaseModel hasn't allocated
-    // them yet, fresh is correct.
+    // For slot 0, read-modify-write to keep the output_* fields that
+    // install_all_output_shapes wrote at setup time. A fresh ModelShapeInfo
+    // would overwrite output_quant/dtypes/shapes, and postprocess would then
+    // dequantize with Quant{}, giving wrong confidences and empty detections.
+    // BaseModel hasn't allocated the other slots yet, so a fresh one is correct.
     rcar_model::ModelShapeInfo info =
       (slot == 0) ? st->model->get_shape_info() : rcar_model::ModelShapeInfo{};
     info.input_shape.assign(shape.begin(), shape.end());
     info.input_dtype = idp_to_str(dtype);
     info.role = role;
-    // NCHW heuristic only makes sense for 4D image tensors; non-image roles
-    // keep the default (so H/W accessors return 0 instead of garbage).
+    // The NCHW heuristic only applies to 4D image tensors. Non-image roles
+    // keep the default, so the H/W accessors return 0 instead of garbage.
     info.input_nchw = true;
     if (role == rcar_model::InputRole::IMAGE && info.input_shape.size() == 4) {
       auto c = info.input_shape[1];
       info.input_nchw = (c == 1 || c == 3 || c == 4);
     }
-    // qp surfaces as (1.0, 0) even for unquantized float models. Don't
-    // mark "present" in that case - software_preprocess would skip its
-    // /255 fallback and lift floats by *1.0.
+    // qp arrives as (1.0, 0) even for unquantized float models. Don't
+    // mark it "present" in that case, or software_preprocess would skip its
+    // divide-by-255 fallback and multiply floats by 1.0.
     const bool quant_present = (qp.scale_factor != 1.0f) || (qp.zero_point != 0);
     info.input_quant =
       rcar_model::ModelShapeInfo::Quant{qp.scale_factor, qp.zero_point, quant_present};
@@ -278,14 +277,14 @@ void preprocess_input(
     return;
   }
 
-  // Single-input path: one next() and one preprocess() per call.
+  // Single-input path, with one next() and one preprocess() per call.
   if (num_inputs <= 1) {
     rcar_model::ModelInput frame = source->next();
-    // Shutdown sentinel = ALL fields empty
+    // All fields empty means shutdown.
     if (frame.image.empty() && frame.tensor.empty() && frame.text.empty()) return;
 
-    // Work-only timing: time spent in adapter_preprocess + write_input,
-    // not the source->next() blocking wait. Use this for CPU profiling.
+    // Time only the work in adapter_preprocess and write_input, not the
+    // blocking wait in source->next(). Use this for CPU profiling.
     auto t0 = std::chrono::high_resolution_clock::now();
     cv::Mat preprocessed;
     try {
@@ -301,16 +300,18 @@ void preprocess_input(
     return;
   }
 
-  // Multi-input path: hook fires once per slot per iteration. We compute
-  // all N tensors on the iteration's first call and cache the rest.
-  // New iteration = the target slot was already consumed, or cache empty.
+  // Multi-input path. The hook fires once per slot per iteration. The first
+  // call computes all N tensors and caches them for the other slots. A new
+  // iteration starts when the target slot was already consumed or the cache
+  // is empty.
   const std::size_t nu = static_cast<std::size_t>(num_inputs);
   const bool new_iteration = st->pending_consumed.size() != nu || st->pending_inputs.size() != nu ||
                              st->pending_consumed[slot];
 
   if (new_iteration) {
     auto inputs = source->next_all();
-    // All-empty batch = source draining (mirror single-input behaviour).
+    // An all-empty batch means the source is draining, as in the single-input
+    // path.
     bool all_empty = !inputs.empty();
     for (const auto & in : inputs) {
       if (!in.image.empty() || !in.tensor.empty() || !in.text.empty()) {
@@ -320,7 +321,7 @@ void preprocess_input(
     }
     if (inputs.empty() || all_empty) return;
 
-    // Work-only timing: adapter_preprocess_multi excluding next_all() wait.
+    // Time only adapter_preprocess_multi, not the wait in next_all().
     auto t0 = std::chrono::high_resolution_clock::now();
     try {
       st->pending_inputs = st->model->adapter_preprocess_multi(inputs);
@@ -384,13 +385,12 @@ void postprocess_output(const char * model_name, std::vector<OutputInfo> & outs,
   auto t1 = std::chrono::high_resolution_clock::now();
 
   if (result) {
-    // preprocess_ms: wrapper-measured work-only (adapter_preprocess +
-    // write_input), set by preprocess_input above. Excludes FrameSource
-    // blocking wait.
-    // inference_ms: cascade-cumulative — sum of this stage's mod->run() +
-    // every upstream stage's mod->run() via upstream_by_model. Each value
-    // comes from rcar_record_run_time stamped after mod->run().
-    // postprocess_ms: wrapper-measured wall-clock around adapter_postprocess.
+    // preprocess_ms is the work time of adapter_preprocess + write_input,
+    // measured by preprocess_input above. It excludes the FrameSource wait.
+    // inference_ms is cumulative over the cascade. It sums this stage's
+    // mod->run() and every upstream stage's mod->run() via upstream_by_model.
+    // rcar_record_run_time stamps each value after mod->run().
+    // postprocess_ms is the wall-clock time around adapter_postprocess.
     result->preprocess_ms = st->preprocess_ms;
     result->inference_ms = total_inference_ms(ctx, name, *st);
     result->postprocess_ms = std::chrono::duration<float, std::milli>(t1 - t0).count();

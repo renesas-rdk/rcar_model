@@ -116,8 +116,8 @@ public:
 
   void set_input_float(int idx, const float * src, std::size_t count)
   {
-    // get_input returns the executor's internal input NDArray (not a copy);
-    // writing into its data buffer populates the tensor consumed by run().
+    // get_input returns the executor's internal input NDArray, not a copy.
+    // Writing into its data buffer fills the tensor that run() reads.
     tvm::runtime::NDArray nd = get_input_(idx);
     DLTensor * t = const_cast<DLTensor *>(nd.operator->());
     require_float32(t, "input slot");

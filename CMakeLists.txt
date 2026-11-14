@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   # Relax the workspace toolchain's -Werror: vendored V4H headers contain
   # legacy idioms (unused params, missing return paths) we can't modify.
-  # Warnings still surface; they just don't fail the build.
+  # The compiler still prints the warnings, but they don't fail the build.
   add_compile_options(-Wall -Wextra -Wno-error)
 endif()
 
@@ -42,7 +42,7 @@ else()
     "before configuring rcar_model on a V4H build host.")
 endif()
 
-# ONNX Runtime libaries and headers
+# ONNX Runtime libraries and headers
 find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h REQUIRED)
 find_library(ONNXRUNTIME_LIB onnxruntime REQUIRED)
 
@@ -58,7 +58,7 @@ set(RCAR_MODEL_OWNED_SOURCES
 )
 
 # Vendored legacy V4H platform sources.
-# Compiled with -w to keep them byte-identical to upstream (no warning churn).
+# Built with -w so they stay byte-identical to upstream without warning fixes.
 set(RCAR_PLATFORM_SOURCES
   src/platform/rcar_module.cc
   src/platform/onnx_block.cc
@@ -95,7 +95,7 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
 
 # Compile-defines that the vendored code expects.
 #
-# Note: EXTERNAL_INIT is intentionally not set.  With
+# EXTERNAL_INIT is left unset on purpose. With
 # EXTERNAL_INIT off, TVM does its own IMPFW init during module load and
 # collections.cc falls back to TVM-owned input buffers.
 #
@@ -113,9 +113,10 @@ set_source_files_properties(${RCAR_PLATFORM_SOURCES} PROPERTIES
   COMPILE_OPTIONS "-w")
 
 # Owned sources including platform headers inherit their warnings (e.g.
-# -Wunused-parameter, -Wreturn-type). SYSTEM include path doesn't help -
-# "platform/*.h" resolves via current-dir search before -isystem. Disable
-# only these warning categories on affected files; other warnings remain.
+# -Wunused-parameter, -Wreturn-type). A SYSTEM include path doesn't help,
+# because "platform/*.h" resolves via the current-directory search before
+# -isystem. Disable only these warning categories on the affected files.
+# Other warnings stay on.
 set_source_files_properties(
   src/graph_runner.cpp
   src/prepostproc.cpp
@@ -135,8 +136,8 @@ target_link_libraries(${PROJECT_NAME} ${ONNXRUNTIME_LIB})
 
 # Driver symbols (R_OSAL_*, R_IMPFW_*, etc.) must resolve at runtime via
 # libtvm_runtime.so, not statically linked here. The sysroot's .a archives
-# would duplicate symbols TVM defines internally - causing state mismatch
-# and OSAL_RETURN_CONF failures on init.
+# would duplicate symbols that TVM defines internally, which causes state
+# mismatches and OSAL_RETURN_CONF failures on init.
 target_link_options(${PROJECT_NAME} PRIVATE -Wl,--unresolved-symbols=ignore-in-shared-libs)
 
 # Install

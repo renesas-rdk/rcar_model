@@ -23,7 +23,7 @@ bool should_stop();
 
 // rcar_model addition: opaque pointer threaded through to preprocess_input,
 // postprocess_output, and rcar_record_run_time so hooks can route to wrapper
-// state without a process-global. Set once at graph setup; null OK.
+// state without a process-global. Set once at graph setup. Null is allowed.
 void set_user_data(void* ud);
 void* get_user_data();
 
